@@ -18,18 +18,18 @@ type Queue struct {
 	waiters  *list.List
 }
 
-type Broker struct {
+type MessageBroker struct {
 	rwMu   sync.RWMutex
 	queues map[string]*Queue
 }
 
-func NewBroker() *Broker {
-	return &Broker{
+func NewBroker() *MessageBroker {
+	return &MessageBroker{
 		queues: make(map[string]*Queue),
 	}
 }
 
-func (b *Broker) getOrCreateBucket(queueName string) *Queue {
+func (b *MessageBroker) getOrCreateBucket(queueName string) *Queue {
 	b.rwMu.RLock()
 	bucket, exists := b.queues[queueName]
 	b.rwMu.RUnlock()
@@ -54,7 +54,7 @@ func (b *Broker) getOrCreateBucket(queueName string) *Queue {
 	return bucket
 }
 
-func (b *Broker) Put(queueName, msg string) {
+func (b *MessageBroker) Put(queueName, msg string) {
 	bucket := b.getOrCreateBucket(queueName)
 
 	bucket.mu.Lock()
@@ -72,7 +72,7 @@ func (b *Broker) Put(queueName, msg string) {
 	bucket.messages.PushBack(msg)
 }
 
-func (b *Broker) Get(queueName string, timeout time.Duration) (string, bool) {
+func (b *MessageBroker) Get(queueName string, timeout time.Duration) (string, bool) {
 	bucket := b.getOrCreateBucket(queueName)
 
 	bucket.mu.Lock()
@@ -108,15 +108,20 @@ func (b *Broker) Get(queueName string, timeout time.Duration) (string, bool) {
 	}
 }
 
-type Server struct {
-	port   int
-	broker *Broker
+type Broker interface {
+	Get(queueName string, timeout time.Duration) (string, bool)
+	Put(queueName, msg string)
 }
 
-func NewServer(port int) *Server {
+type Server struct {
+	port   int
+	broker Broker
+}
+
+func NewServer(broker Broker, port int) *Server {
 	return &Server{
 		port:   port,
-		broker: NewBroker(),
+		broker: broker,
 	}
 }
 
@@ -185,7 +190,9 @@ func main() {
 	portPtr := flag.Int("port", 8080, "Port to listen on")
 	flag.Parse()
 
-	server := NewServer(*portPtr)
+	broker := NewBroker()
+
+	server := NewServer(broker, *portPtr)
 	if err := server.Start(); err != nil {
 		fmt.Printf("Server error: %s\n", err)
 	}
